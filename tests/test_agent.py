@@ -1,0 +1,62 @@
+import pytest
+
+from app import agent, service
+from app.db import connect
+from app.seed import seed
+
+
+@pytest.fixture
+def user(tmp_path, monkeypatch):
+    monkeypatch.setenv("TWIGGY_DB", str(tmp_path / "agent.db"))
+    monkeypatch.setenv("ENFORCE_HOURS", "0")
+    agent.sessions.clear()
+    conn = connect()
+    seed(conn)
+    yield service.create_user(conn, diet="veg", city="Bengaluru")[0]
+    conn.close()
+
+
+def call(name, **args):
+    return {"role": "model", "parts": [{"functionCall": {"name": name, "args": args}}]}
+
+
+def test_only_a_typed_yes_places_the_order(user, monkeypatch):
+    conn = connect()
+    hit = agent.commerce.search_restaurants(conn, user)["restaurants"][0]
+    dish = hit["matching_dishes"][0]["dish_id"]
+    script = [call("add_to_cart", dish_id=dish), call("preview_order"),
+              call("place_order", confirmation_id="x"),
+              {"role": "model", "parts": [{"text": "Type yes."}]}]
+    monkeypatch.setattr(agent, "ask_model", lambda history: script.pop(0))
+    assert agent.chat(user, "order it")["preview"]
+    assert conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 0
+    assert "Order placed" in agent.chat(user, "Yes!")["reply"]
+    assert conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 1
+    conn.close()
+
+
+def test_no_yes_prompt_without_a_preview(user, monkeypatch):
+    monkeypatch.setattr(agent, "ask_model", lambda history: {
+        "role": "model", "parts": [{"text": "Added. Please type **yes** to confirm!"}]})
+    result = agent.chat(user, "order it")
+    assert "haven't prepared" in result["reply"] and result["preview"] is None
+
+
+def test_search_handles_plurals_and_restaurant_plus_dish(user):
+    conn = connect()
+    mumbai = service.create_user(conn, diet="veg", city="Mumbai")[0]
+    for query in ("paneer biryanis", "paneer biryani Green House 20"):
+        found = agent.commerce.search_restaurants(conn, mumbai, query=query)["restaurants"]
+        assert "Green House 20" in [r["name"] for r in found]
+    conn.close()
+
+
+def test_named_restaurant_is_looked_up_in_code(user):
+    conn = connect()
+    mumbai = service.create_user(conn, diet="veg", city="Mumbai")[0]
+    note = agent.restaurant_notes(conn, mumbai, "biryani from green house 20")[0]["text"]
+    assert "get_menu" in note
+    note = agent.restaurant_notes(conn, user, "biryani from Green House 20")[0]["text"]
+    assert "does not deliver to Bengaluru" in note
+    assert agent.restaurant_notes(conn, user, "Spice House 7") == []
+    conn.close()

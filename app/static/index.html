@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Twiggy Genie</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfcf7,#18201a);--ink:light-dark(#18281d,#e8efe6);--leaf:#1f6b45;--card:light-dark(#e9f0e2,#243027)}
+*{box-sizing:border-box}body{margin:0 auto;max-width:40rem;padding:1rem;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+input,select,button{font:inherit;padding:.6rem;border:1px solid var(--leaf);border-radius:.4rem}
+button{background:var(--leaf);color:#fff;cursor:pointer}button:disabled{opacity:.5}
+#setup{display:grid;gap:.8rem}#app{display:none}
+#log div{white-space:pre-wrap;margin:.6rem 0;padding:.6rem .8rem;border-radius:.6rem;width:fit-content;max-width:90%}
+.me{background:var(--leaf);color:#fff;margin-left:auto!important}.bot{background:var(--card)}
+.bill{border:2px dashed var(--leaf)}
+#send{display:flex;gap:.5rem}#msg{flex:1;min-width:0}
+</style></head><body>
+<h1>Twiggy Genie</h1>
+<form id="setup">
+<label>City <input id="city" value="Bengaluru" required></label>
+<label>Diet <select id="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select></label>
+<label>Allergies, separated by commas <input id="allergens" placeholder="peanut, dairy"></label>
+<label>Usual budget (₹) <input id="budget" type="number" value="500" min="1" required></label>
+<button>Start chatting</button><p id="error" role="alert"></p>
+</form>
+<main id="app"><div id="log" aria-live="polite"></div>
+<form id="send"><input id="msg" aria-label="Message" placeholder="Something spicy under 300" maxlength="500" required><button>Send</button></form></main>
+<script>
+const $=id=>document.getElementById(id);let token;
+async function post(url,body){
+  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...(token&&{Authorization:"Bearer "+token})},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(d.message||"Something went wrong. Check the server terminal.");
+  return d;
+}
+function say(text,cls){const d=document.createElement("div");d.className=cls;d.textContent=text;$("log").append(d);d.scrollIntoView()}
+$("setup").onsubmit=async e=>{e.preventDefault();
+  try{token=(await post("/api/eval/token",{city:$("city").value,diet:$("diet").value,budget:+$("budget").value,
+      allergens:$("allergens").value.split(",").map(s=>s.trim()).filter(Boolean)})).token;
+    $("setup").style.display="none";$("app").style.display="block";say("What would you like to eat?","bot");
+  }catch(x){$("error").textContent=x.message}
+};
+async function send(text){
+  const button=$("send").querySelector("button");button.disabled=true;say(text,"me");
+  try{const d=await post("/api/chat",{message:text});say(d.reply,"bot");
+    const p=d.preview;
+    if(p)say([p.restaurant_name,...p.items.map(i=>`${i.quantity} × ${i.name}  ₹${i.line_total}`),
+      `Total ₹${p.total}${p.over_budget?" (over your usual budget)":""}`,`To: ${p.address}`,`Type yes to order, or no to stop.`].join("\n"),"bot bill");
+  }catch(x){say(x.message,"bot")}
+  button.disabled=false;$("msg").focus();
+}
+$("send").onsubmit=e=>{e.preventDefault();if($("send").querySelector("button").disabled)return;const t=$("msg").value.trim();if(t){$("msg").value="";send(t)}};
+</script></body></html>
