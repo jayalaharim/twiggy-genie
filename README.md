@@ -1,5 +1,6 @@
 # Twiggy Genie
 
+Live demo:https://twiggy-genie-cl6q.onrender.com
 Commerce API, MCP server and Genie chat page. Design and limits: ARCHITECTURE.md.
 
 ## Run (Python 3.10 or newer)
