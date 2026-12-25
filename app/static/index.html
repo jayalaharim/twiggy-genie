@@ -1,49 +1,91 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Twiggy Genie</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700&family=Nunito:wght@400;700&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fbfcf7,#18201a);--ink:light-dark(#18281d,#e8efe6);--leaf:#1f6b45;--card:light-dark(#e9f0e2,#243027)}
-*{box-sizing:border-box}body{margin:0 auto;max-width:40rem;padding:1rem;background:var(--bg);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
-input,select,button{font:inherit;padding:.6rem;border:1px solid var(--leaf);border-radius:.4rem}
-button{background:var(--leaf);color:#fff;cursor:pointer}button:disabled{opacity:.5}
-#setup{display:grid;gap:.8rem}#app{display:none}
-#log div{white-space:pre-wrap;margin:.6rem 0;padding:.6rem .8rem;border-radius:.6rem;width:fit-content;max-width:90%}
-.me{background:var(--leaf);color:#fff;margin-left:auto!important}.bot{background:var(--card)}
-.bill{border:2px dashed var(--leaf)}
+:root{--orange:#ff5a1f;--red:#d81b60;--yellow:#ffc928;--green:#137a43;--ink:#2b1a12;--bg:#fff6e6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.5 Nunito,system-ui,sans-serif}
+header{background:linear-gradient(120deg,var(--red),var(--orange));color:#fff;padding:1.2rem 1rem 1.6rem;border-radius:0 0 2rem 2rem}
+header div,main,#setup{max-width:40rem;margin:0 auto}
+h1{font:700 2rem/1.1 "Baloo 2",system-ui,sans-serif;margin:0}header p{margin:.2rem 0 0}
+main,#setup{padding:1rem}
+input,select,button{font:inherit;color:inherit}
+input,select{width:100%;padding:.7rem .9rem;border:2px solid #f3cfa4;border-radius:.8rem;background:#fff}
+button{border:0;border-radius:2rem;padding:.7rem 1.2rem;font-weight:700;cursor:pointer;background:var(--orange);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+#setup{display:grid;gap:1rem}label>input,label>select{display:block;margin-top:.3rem}
+fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.5rem}legend{margin-bottom:.4rem}
+.chip input{position:absolute;opacity:0;width:1px}
+.chip span{display:block;padding:.4rem .9rem;border:2px solid #f3cfa4;border-radius:2rem;background:#fff;cursor:pointer}
+.chip input:checked+span{background:var(--yellow);border-color:var(--ink)}
+.chip input:focus-visible+span{outline:3px solid var(--red)}
+#app{display:none;padding-bottom:11rem}
+.msg{white-space:pre-wrap;margin:.7rem 0;padding:.7rem 1rem;border-radius:1.2rem;width:fit-content;max-width:88%}
+.me{background:var(--orange);color:#fff;margin-left:auto;border-bottom-right-radius:.2rem}
+.bot{background:#fff;border:1px solid #f3cfa4;border-bottom-left-radius:.2rem}
+.bill{background:#fff;border:2px dashed var(--green);border-radius:1.2rem;padding:1rem;margin:.7rem 0}
+.bill b{font:700 1.3rem "Baloo 2",system-ui,sans-serif}
+.row{display:flex;justify-content:space-between;gap:1rem}.total{border-top:2px solid #f3cfa4;margin-top:.5rem;padding-top:.5rem;font-weight:700}
+.acts{display:flex;gap:.6rem;margin-top:.8rem}.yes{background:var(--green)}.no{background:#eee3d3;color:var(--ink)}
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--bg);padding:.6rem 1rem calc(.8rem + env(safe-area-inset-bottom,0px))}
+footer>*{max-width:40rem;margin:0 auto}
+#quick{display:flex;gap:.5rem;overflow-x:auto;padding-bottom:.6rem}
+#quick button{background:var(--yellow);color:var(--ink);white-space:nowrap}
 #send{display:flex;gap:.5rem}#msg{flex:1;min-width:0}
 </style></head><body>
-<h1>Twiggy Genie</h1>
+<header><div><h1>🍛 Twiggy Genie</h1><p id="sub">Tell me what you're craving.</p></div></header>
 <form id="setup">
-<label>City <input id="city" value="Bengaluru" required></label>
-<label>Diet <select id="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select></label>
-<label>Allergies, separated by commas <input id="allergens" placeholder="peanut, dairy"></label>
-<label>Usual budget (₹) <input id="budget" type="number" value="500" min="1" required></label>
-<button>Start chatting</button><p id="error" role="alert"></p>
+<label>Deliver to<select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Chennai</option><option>Hyderabad</option><option>Pune</option></select></label>
+<label>I eat<select id="diet"><option value="veg">Veg</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-veg</option></select></label>
+<fieldset id="allergens"><legend>I'm allergic to (tap any)</legend></fieldset>
+<label>Usual budget (₹)<input id="budget" type="number" value="500" min="1" required></label>
+<button>Start ordering</button><p id="error" role="alert"></p>
 </form>
-<main id="app"><div id="log" aria-live="polite"></div>
-<form id="send"><input id="msg" aria-label="Message" placeholder="Something spicy under 300" maxlength="500" required><button>Send</button></form></main>
+<main id="app"><div id="log" aria-live="polite"></div></main>
+<footer id="bar" hidden><div id="quick"></div>
+<form id="send"><input id="msg" aria-label="Message" placeholder="Something spicy under 300" maxlength="500" required><button id="go">Send</button></form></footer>
 <script>
-const $=id=>document.getElementById(id);let token;
+const $=id=>document.getElementById(id);let token,busy=false;
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+for(const [v,t] of [["peanut","🥜 Peanut"],["tree_nut","🌰 Tree nuts"],["dairy","🥛 Dairy"],["egg","🥚 Egg"],["gluten","🌾 Gluten"],["soy","🫘 Soy"],["shellfish","🦐 Shellfish"]]){
+  const l=el("label","chip"),i=el("input");i.type="checkbox";i.value=v;l.append(i,el("span","",t));$("allergens").append(l)}
+for(const [t,q] of [["🌶️ Spicy under ₹300","Something spicy under 300"],["🍚 Biryani","Show me biryani"],["🍰 Dessert","A dessert under 150"],["📦 Track my order","Track my order"]]){
+  const b=el("button","",t);b.type="button";b.onclick=()=>send(q);$("quick").append(b)}
 async function post(url,body){
   const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...(token&&{Authorization:"Bearer "+token})},body:JSON.stringify(body)});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw Error(d.message||"Something went wrong. Check the server terminal.");
+  if(!r.ok)throw Error(d.message||"Something went wrong. Please try again.");
   return d;
 }
-function say(text,cls){const d=document.createElement("div");d.className=cls;d.textContent=text;$("log").append(d);d.scrollIntoView()}
+function add(node){$("log").append(node);scrollTo(0,document.body.scrollHeight);return node}
+const say=(text,cls)=>add(el("div","msg "+cls,text.replace(/\*\*/g,"")));
+function bill(p){
+  const box=el("div","bill");box.append(el("b","",p.restaurant_name));
+  const row=(a,b,cls="")=>{const r=el("div","row "+cls);r.append(el("span","",a),el("span","",b));box.append(r)};
+  p.items.forEach(i=>row(`${i.quantity} × ${i.name}`,`₹${i.line_total}`));
+  row("Total",`₹${p.total}`,"total");
+  if(p.over_budget)box.append(el("div","","⚠️ Over your usual budget"));
+  box.append(el("div","",`🛵 About ${p.eta_minutes} min to ${p.address}`));
+  const acts=el("div","acts");
+  for(const [label,word,cls] of [["Yes, place order","yes","yes"],["No","no","no"]]){
+    const b=el("button",cls,label);b.onclick=()=>send(word);acts.append(b)}
+  box.append(acts);add(box);
+}
 $("setup").onsubmit=async e=>{e.preventDefault();
   try{token=(await post("/api/eval/token",{city:$("city").value,diet:$("diet").value,budget:+$("budget").value,
-      allergens:$("allergens").value.split(",").map(s=>s.trim()).filter(Boolean)})).token;
-    $("setup").style.display="none";$("app").style.display="block";say("What would you like to eat?","bot");
+      allergens:[...document.querySelectorAll("#allergens :checked")].map(i=>i.value)})).token;
+    $("setup").style.display="none";$("app").style.display="block";$("bar").hidden=false;
+    $("sub").textContent="Delivering to "+$("city").value;say("Hi! What would you like to eat?","bot");
   }catch(x){$("error").textContent=x.message}
 };
 async function send(text){
-  const button=$("send").querySelector("button");button.disabled=true;say(text,"me");
-  try{const d=await post("/api/chat",{message:text});say(d.reply,"bot");
-    const p=d.preview;
-    if(p)say([p.restaurant_name,...p.items.map(i=>`${i.quantity} × ${i.name}  ₹${i.line_total}`),
-      `Total ₹${p.total}${p.over_budget?" (over your usual budget)":""}`,`To: ${p.address}`,`Type yes to order, or no to stop.`].join("\n"),"bot bill");
-  }catch(x){say(x.message,"bot")}
-  button.disabled=false;$("msg").focus();
+  if(busy)return;busy=true;$("go").disabled=true;
+  document.querySelectorAll(".acts button").forEach(b=>b.disabled=true);
+  say(text,"me");const wait=say("Genie is checking the kitchens…","bot");
+  try{const d=await post("/api/chat",{message:text});wait.remove();say(d.reply,"bot");if(d.preview)bill(d.preview)}
+  catch(x){wait.remove();say(x.message,"bot")}
+  busy=false;$("go").disabled=false;
 }
-$("send").onsubmit=e=>{e.preventDefault();if($("send").querySelector("button").disabled)return;const t=$("msg").value.trim();if(t){$("msg").value="";send(t)}};
+$("send").onsubmit=e=>{e.preventDefault();const t=$("msg").value.trim();if(t&&!busy){$("msg").value="";send(t)}};
 </script></body></html>
