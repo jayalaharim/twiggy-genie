@@ -1,5 +1,6 @@
 """The Genie chat agent. The model can search and fill the cart but cannot place an order:
 only a plain "yes" typed by the person does that, checked here in code."""
+import asyncio
 import json
 import os
 import re
@@ -7,6 +8,8 @@ from contextlib import closing
 from pathlib import Path
 
 import httpx2
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
 
 from . import commerce, service
 from .db import connect
@@ -22,6 +25,7 @@ if ENV.exists():
 YES = {"yes", "y", "yes please", "confirm", "yes confirm", "place order", "yes place it",
        "haan", "ok place it"}
 NO = {"no", "n", "cancel", "stop"}
+USAGE = {"input": 0, "output": 0}   # tokens used, for the eval report
 sessions = {}   # user_id -> {"history": [...], "pending": preview or None}
 
 SYSTEM = """You are Genie, Twiggy's food ordering helper. Keep replies short.
@@ -62,7 +66,26 @@ TOOLS = [
 ]
 
 
-def run_tool(conn, user_id, session, name, args):
+def call_mcp(mcp, name, args):
+    """Call a tool on our own MCP server, as this user's token."""
+    url, token = mcp
+
+    async def run():
+        headers = {"Authorization": f"Bearer {token}"}
+        async with httpx2.AsyncClient(headers=headers, timeout=30) as http:
+            async with Client(streamable_http_client(url, http_client=http)) as client:
+                return await client.call_tool(name, args)
+
+    result = asyncio.run(run())
+    if result.is_error:
+        text = result.content[0].text
+        found = re.search(r"(\w+): (.*)", text, re.S)
+        code, message = found.groups() if found else ("tool_error", text)
+        raise RuleError(code, message)
+    return result.structured_content
+
+
+def run_tool(conn, user_id, session, name, args, mcp=None):
     functions = {
         "search_restaurants": commerce.search_restaurants, "get_menu": commerce.get_menu,
         "add_to_cart": service.add_to_cart, "update_cart": service.set_quantity,
@@ -79,7 +102,9 @@ def run_tool(conn, user_id, session, name, args):
         if name == "search_restaurants":
             service.exclude_for_order(conn, user_id, args.get("exclude_allergens") or [])
             args["limit"] = 5
-        result = functions[name](conn, user_id, **args)
+        args = {k: v for k, v in args.items() if v is not None}
+        result = (call_mcp(mcp, name, args) if mcp
+                  else functions[name](conn, user_id, **args))
     except RuleError as error:
         return {"error": error.code, "message": str(error)}
     except TypeError:
@@ -91,39 +116,56 @@ def run_tool(conn, user_id, session, name, args):
     return result
 
 
-def ask_model(history):
+def ask_model(history, emit=None):
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         raise RuleError("no_key", "Add GEMINI_API_KEY to the .env file and restart the server.")
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
+           f"{model}:streamGenerateContent?alt=sse")
+    body = {"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": history,
+            "tools": [{"functionDeclarations": TOOLS}]}
+    parts, usage = [], {}
     try:
-        reply = httpx2.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            headers={"x-goog-api-key": key}, timeout=60,
-            json={"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": history,
-                  "tools": [{"functionDeclarations": TOOLS}]})
+        with httpx2.stream("POST", url, headers={"x-goog-api-key": key}, json=body,
+                           timeout=60) as reply:
+            if reply.status_code != 200:
+                reply.read()
+                raise RuleError("model_error",
+                                f"Gemini error {reply.status_code}: {reply.text[:300]}")
+            for line in reply.iter_lines():
+                if not line.startswith("data:"):
+                    continue
+                chunk = json.loads(line[5:])
+                usage = chunk.get("usageMetadata", usage)   # running totals
+                for candidate in chunk.get("candidates", [])[:1]:
+                    for part in candidate.get("content", {}).get("parts", []):
+                        parts.append(part)
+                        if emit and part.get("text") and not part.get("thought"):
+                            emit({"type": "text", "text": part["text"]})
     except httpx2.HTTPError:
         raise RuleError("model_down", "Couldn't reach Gemini. Check your internet.") from None
-    if reply.status_code != 200:
-        detail = reply.json().get("error", {}).get("message", "") if "json" in \
-            reply.headers.get("content-type", "") else ""
-        raise RuleError("model_error", f"Gemini error {reply.status_code}: {detail[:300]}")
-    try:
-        content = reply.json()["candidates"][0]["content"]
-        content["parts"]
-    except (KeyError, IndexError):
-        raise RuleError("model_error", "Gemini gave no answer. Try rephrasing.") from None
-    return content
+    USAGE["input"] += usage.get("promptTokenCount", 0)
+    USAGE["output"] += (usage.get("candidatesTokenCount", 0)
+                        + usage.get("thoughtsTokenCount", 0))
+    if not parts:
+        raise RuleError("model_error", "Gemini gave no answer. Try rephrasing.")
+    return {"role": "model", "parts": parts}
 
 
-def confirm(conn, user_id, session):
+def confirm(conn, user_id, session, mcp=None, emit=None):
     pending = session["pending"]
     if pending["needs_extra_confirmation"] and not pending["large_ok"]:
         pending["large_ok"] = True
         return f"This order is ₹{pending['total']}, which is large. Type yes again to place it."
     session["pending"] = None
     try:
-        order = service.place_order(conn, user_id, pending["confirmation_id"], pending["large_ok"])
+        args = {"confirmation_id": pending["confirmation_id"],
+                "confirm_large_order": pending["large_ok"]}
+        order = (call_mcp(mcp, "place_order", args) if mcp
+                 else service.place_order(conn, user_id, **args))
+        if emit:
+            emit({"type": "tool", "name": "place_order", "status": "ok"})
     except RuleError as error:
         return f"Not placed: {error}"
     return (f"Order placed: {order['order_id']}, ₹{order['total']}, "
@@ -142,14 +184,14 @@ def restaurant_notes(conn, user_id, message):
     return notes
 
 
-def chat(user_id, message):
+def chat(user_id, message, mcp=None, emit=None):
     session = sessions.setdefault(user_id, {"history": [], "pending": None})
     history = session["history"]
     word = " ".join(message.lower().strip(" .!").replace(",", "").split())
     with closing(connect()) as conn:
         if session["pending"] and word in YES | NO:
             if word in YES:
-                text = confirm(conn, user_id, session)
+                text = confirm(conn, user_id, session, mcp, emit)
             else:
                 session["pending"], text = None, "Okay, I haven't ordered anything."
             history += [{"role": "user", "parts": [{"text": message}]},
@@ -161,7 +203,7 @@ def chat(user_id, message):
                 {"text": message}, *restaurant_notes(conn, user_id, message)]})
             try:
                 for _ in range(8):
-                    content = ask_model(history)
+                    content = ask_model(history, emit)
                     history.append(content)
                     calls = [p["functionCall"] for p in content["parts"] if "functionCall" in p]
                     if not calls:
@@ -169,7 +211,11 @@ def chat(user_id, message):
                     results = []
                     for call in calls:
                         result = run_tool(conn, user_id, session, call["name"],
-                                          call.get("args") or {})
+                                          call.get("args") or {}, mcp)
+                        if emit:
+                            emit({"type": "tool", "name": call["name"],
+                                  "args": call.get("args") or {},
+                                  "status": result.get("error", "ok")})
                         print("Genie tool:", call["name"], call.get("args"),
                               result.get("error", "ok"), flush=True)
                         response = {"name": call["name"], "response": {"result": result}}
@@ -193,4 +239,6 @@ def chat(user_id, message):
     starts = [i for i, c in enumerate(history) if c["role"] == "user" and "text" in c["parts"][0]]
     if len(starts) > 6:
         del history[:starts[-6]]
-    return {"reply": text, "preview": session["pending"]}
+    with closing(connect()) as conn:
+        cart = service.view_cart(conn, user_id)
+    return {"reply": text, "preview": session["pending"], "cart": cart}

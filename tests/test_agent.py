@@ -27,7 +27,7 @@ def test_only_a_typed_yes_places_the_order(user, monkeypatch):
     script = [call("add_to_cart", dish_id=dish), call("preview_order"),
               call("place_order", confirmation_id="x"),
               {"role": "model", "parts": [{"text": "Type yes."}]}]
-    monkeypatch.setattr(agent, "ask_model", lambda history: script.pop(0))
+    monkeypatch.setattr(agent, "ask_model", lambda history, emit=None: script.pop(0))
     assert agent.chat(user, "order it")["preview"]
     assert conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == 0
     assert "Order placed" in agent.chat(user, "Yes!")["reply"]
@@ -36,7 +36,7 @@ def test_only_a_typed_yes_places_the_order(user, monkeypatch):
 
 
 def test_no_yes_prompt_without_a_preview(user, monkeypatch):
-    monkeypatch.setattr(agent, "ask_model", lambda history: {
+    monkeypatch.setattr(agent, "ask_model", lambda history, emit=None: {
         "role": "model", "parts": [{"text": "Added. Please type **yes** to confirm!"}]})
     result = agent.chat(user, "order it")
     assert "haven't prepared" in result["reply"] and result["preview"] is None
@@ -59,4 +59,12 @@ def test_named_restaurant_is_looked_up_in_code(user):
     note = agent.restaurant_notes(conn, user, "biryani from Green House 20")[0]["text"]
     assert "does not deliver to Bengaluru" in note
     assert agent.restaurant_notes(conn, user, "Spice House 7") == []
+    conn.close()
+
+
+def test_restaurant_name_does_not_count_as_the_dish(user):
+    conn = connect()
+    delhi = service.create_user(conn, diet="nonveg", city="Delhi")[0]
+    found = agent.commerce.search_restaurants(conn, delhi, query="chicken biryani")["restaurants"]
+    assert all("biryani" in d["name"].lower() for r in found for d in r["matching_dishes"])
     conn.close()

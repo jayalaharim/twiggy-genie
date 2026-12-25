@@ -29,11 +29,20 @@ def _summary(restaurant, user, now):
             "unavailable_reason": problem[1] if problem else None}
 
 
-def _matches(words, text):
-    """Every word must appear. Numbers must match exactly, so 7 does not find 74."""
-    text = text.lower()
-    parts = text.split()
-    return all(w in (parts if w.isdigit() else text) for w in words)
+def _singular(text):
+    return [w[:-1] if len(w) > 3 and w.endswith("s") else w for w in text.lower().split()]
+
+
+def _matches(words, restaurant_name, dish_name):
+    """The words name the restaurant, or the dish, or a full restaurant name plus a dish.
+    A word from the restaurant's name never counts as part of the dish."""
+    name, query = " ".join(_singular(restaurant_name)), " ".join(words)
+    if f" {name} " in f" {query} ":
+        words = f" {query} ".replace(f" {name} ", " ").split()
+    elif all(w in name.split() if w.isdigit() else w in name for w in words):
+        return True
+    dish = dish_name.lower()
+    return all(w in dish for w in words)
 
 
 def search_restaurants(conn, user_id, query=None, cuisine=None, veg_only=False, max_price=None,
@@ -47,8 +56,7 @@ def search_restaurants(conn, user_id, query=None, cuisine=None, veg_only=False, 
     blocked = set(service.blocked_allergens(conn, user_id))
     blocked |= set(rules.normalise_allergens(exclude_allergens))
     # "paneer biryanis" must find "Paneer Biryani": drop plural s, match word by word.
-    words = [w[:-1] if len(w) > 3 and w.endswith("s") else w
-             for w in (query or "").lower().split()]
+    words = _singular(query or "")
     results = []
     for restaurant in conn.execute("SELECT * FROM restaurants WHERE lower(city) = lower(?)",
                                    (user["city"],)).fetchall():
@@ -64,7 +72,7 @@ def search_restaurants(conn, user_id, query=None, cuisine=None, veg_only=False, 
             if rules.dish_problem(row, user["diet"], blocked):
                 continue
             dish = _dish(row, restaurant, user)
-            if (not _matches(words, f"{restaurant['name']} {row['name']}")
+            if (not _matches(words, restaurant["name"], row["name"])
                     or (veg_only and row["veg_type"] != "veg")
                     or (max_price is not None and row["price"] > max_price)
                     or (min_spice is not None and row["spice_level"] < min_spice)

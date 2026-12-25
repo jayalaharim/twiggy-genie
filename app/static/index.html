@@ -30,6 +30,9 @@ fieldset{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:.5rem}legen
 .acts{display:flex;gap:.6rem;margin-top:.8rem}.yes{background:var(--green)}.no{background:#eee3d3;color:var(--ink)}
 footer{position:fixed;left:0;right:0;bottom:0;background:var(--bg);padding:.6rem 1rem calc(.8rem + env(safe-area-inset-bottom,0px))}
 footer>*{max-width:40rem;margin:0 auto}
+#cart{position:sticky;top:0;z-index:2;background:#fff;border:2px solid var(--yellow);border-radius:1rem;padding:.5rem .9rem}
+#cart summary{font-weight:700;cursor:pointer}#cart div{max-height:30vh;overflow:auto}
+.tool{font-size:.85rem;color:#6d5648;margin:.2rem 0}
 #quick{display:flex;gap:.5rem;overflow-x:auto;padding-bottom:.6rem}
 #quick button{background:var(--yellow);color:var(--ink);white-space:nowrap}
 #send{display:flex;gap:.5rem}#msg{flex:1;min-width:0}
@@ -42,7 +45,7 @@ footer>*{max-width:40rem;margin:0 auto}
 <label>Usual budget (₹)<input id="budget" type="number" value="500" min="1" required></label>
 <button>Start ordering</button><p id="error" role="alert"></p>
 </form>
-<main id="app"><div id="log" aria-live="polite"></div></main>
+<main id="app"><details id="cart" open><summary>🛒 Cart is empty</summary><div></div></details><div id="log" aria-live="polite"></div></main>
 <footer id="bar" hidden><div id="quick"></div>
 <form id="send"><input id="msg" aria-label="Message" placeholder="Something spicy under 300" maxlength="500" required><button id="go">Send</button></form></footer>
 <script>
@@ -52,6 +55,11 @@ for(const [v,t] of [["peanut","🥜 Peanut"],["tree_nut","🌰 Tree nuts"],["dai
   const l=el("label","chip"),i=el("input");i.type="checkbox";i.value=v;l.append(i,el("span","",t));$("allergens").append(l)}
 for(const [t,q] of [["🌶️ Spicy under ₹300","Something spicy under 300"],["🍚 Biryani","Show me biryani"],["🍰 Dessert","A dessert under 150"],["📦 Track my order","Track my order"]]){
   const b=el("button","",t);b.type="button";b.onclick=()=>send(q);$("quick").append(b)}
+function showCart(c){
+  const s=$("cart").querySelector("summary"),d=$("cart").querySelector("div");d.textContent="";
+  s.textContent=c.items.length?`🛒 ${c.restaurant_name}: ₹${c.total}`:"🛒 Cart is empty";
+  c.items.forEach(i=>{const r=el("div","row");r.append(el("span","",`${i.quantity} × ${i.name}`),el("span","",`₹${i.line_total}`));d.append(r)});
+}
 async function post(url,body){
   const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...(token&&{Authorization:"Bearer "+token})},body:JSON.stringify(body)});
   const d=await r.json().catch(()=>({}));
@@ -82,9 +90,21 @@ $("setup").onsubmit=async e=>{e.preventDefault();
 async function send(text){
   if(busy)return;busy=true;$("go").disabled=true;
   document.querySelectorAll(".acts button").forEach(b=>b.disabled=true);
-  say(text,"me");const wait=say("Genie is checking the kitchens…","bot");
-  try{const d=await post("/api/chat",{message:text});wait.remove();say(d.reply,"bot");if(d.preview)bill(d.preview)}
-  catch(x){wait.remove();say(x.message,"bot")}
+  say(text,"me");const wait=say("Genie is checking the kitchens…","bot");let bubble=null;
+  const handle=e=>{
+    if(e.type==="text"){wait.remove();bubble=bubble||say("","bot");bubble.textContent+=e.text.replace(/\*\*/g,"")}
+    else if(e.type==="tool"){add(el("div","tool",`🔧 ${e.name} ${e.args?JSON.stringify(e.args):""} → ${e.status}`));bubble=null}
+    else if(e.type==="done"){wait.remove();bubble=bubble||say("","bot");bubble.textContent=e.reply.replace(/\*\*/g,"");showCart(e.cart);if(e.preview)bill(e.preview)}
+    else{wait.remove();say(e.message,"bot")}
+  };
+  try{
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({message:text})});
+    if(!r.ok)throw Error("Something went wrong. Please start again.");
+    const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let rest="";
+    for(;;){const {value,done}=await reader.read();if(done)break;
+      const lines=(rest+value).split("\n");rest=lines.pop();
+      lines.filter(Boolean).forEach(l=>handle(JSON.parse(l)))}
+  }catch(x){wait.remove();say(x.message,"bot")}
   busy=false;$("go").disabled=false;
 }
 $("send").onsubmit=e=>{e.preventDefault();const t=$("msg").value.trim();if(t&&!busy){$("msg").value="";send(t)}};

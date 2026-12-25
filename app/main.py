@@ -4,10 +4,13 @@ Run:  uvicorn app.main:app --reload
 """
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
+from queue import Queue
+from threading import Thread
+import json
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
@@ -110,8 +113,26 @@ def create_app():
         return FileResponse(Path(__file__).parent / "static" / "index.html")
 
     @app.post("/api/chat")
-    def chat(body: ChatMessage, user: User):
-        return agent.chat(user, body.message)
+    def chat(body: ChatMessage, request: Request, user: User,
+             header: HTTPAuthorizationCredentials = Depends(bearer)):
+        """Streams one JSON event per line: tool calls, reply text, then the result."""
+        url = f"http://127.0.0.1:{request.scope['server'][1]}/mcp"
+        events = Queue()
+
+        def work():
+            try:
+                result = agent.chat(user, body.message, (url, header.credentials), events.put)
+                events.put({"type": "done", **result})
+            except RuleError as error:
+                events.put({"type": "error", "message": str(error)})
+            except Exception as error:
+                print("Genie error:", repr(error), flush=True)
+                events.put({"type": "error", "message": "Something went wrong. Try again."})
+            events.put(None)
+
+        Thread(target=work, daemon=True).start()
+        return StreamingResponse((json.dumps(e) + "\n" for e in iter(events.get, None)),
+                                 media_type="application/x-ndjson")
 
     @app.post("/api/eval/token")
     def eval_token(body: EvalProfile, conn: Conn):

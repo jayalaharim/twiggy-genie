@@ -172,3 +172,33 @@ def test_mcp_end_to_end(live_url):
 
     asyncio.run(session(new_token("veg"), first_user))
     asyncio.run(session(new_token("veg"), second_user))
+
+
+def test_chat_orders_through_mcp_over_http(server_env, monkeypatch):
+    from app import agent
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+    server = uvicorn.Server(uvicorn.Config(create_app(), log_level="warning"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(0.05)
+    try:
+        with httpx2.Client(base_url=base, timeout=30) as http:
+            token = http.post("/api/eval/token", json=PROFILE).json()["token"]
+            me = {"Authorization": f"Bearer {token}"}
+            found = http.get("/api/restaurants", headers=me).json()
+            dish = found["restaurants"][0]["matching_dishes"][0]["dish_id"]
+            script = [{"role": "model", "parts": [
+                          {"functionCall": {"name": "add_to_cart", "args": {"dish_id": dish}}},
+                          {"functionCall": {"name": "preview_order", "args": {}}}]},
+                      {"role": "model", "parts": [{"text": "Type yes."}]}]
+            monkeypatch.setattr(agent, "ask_model", lambda h, emit=None: script.pop(0))
+            first = http.post("/api/chat", headers=me, json={"message": "order"}).text
+            assert '"preview_order", "args": {}, "status": "ok"' in first
+            second = http.post("/api/chat", headers=me, json={"message": "yes"}).text
+            assert "Order placed" in second and '"place_order"' in second
+    finally:
+        server.should_exit = True
+        thread.join()

@@ -5,7 +5,7 @@
     AI assistants -> /mcp (mcp_server.py) --------+
 
 One FastAPI app. All three entry points call the same functions, so they share the safety rules.
-The chat agent calls those functions directly, not through MCP.
+The chat agent uses the MCP server over HTTP with the user's token. The eval script calls the functions directly.
 
 ## Safety
 - The user id comes from the token, never from the model.

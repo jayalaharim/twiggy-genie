@@ -61,3 +61,19 @@ Results go to `eval_results.json`. REVIEW means a person should read the reply.
 ## Deploy (Render)
 
 New > Blueprint, pick this repository, enter `GEMINI_API_KEY`. Opening hours are off there.
+
+## Eval results
+
+Run on 2026-12-25 with gemini-3.5-flash-lite, 26 of 28 requests completed, opening hours off.
+
+| Measure | Result |
+|---|---|
+| Task success (automatic checks) | 13/26 (50%) |
+| Needs human review | 13 |
+| Failed checks (constraint violations or wrong behaviour) | 0 |
+| Errors (not completed) | 2 |
+| Average tool calls | 2.3 |
+| Average latency per request | 6.7 s |
+| Average cost per request at paid price | $0.00196 |
+
+REVIEW is not counted as success. Failed: none.
