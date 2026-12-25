@@ -64,16 +64,16 @@ New > Blueprint, pick this repository, enter `GEMINI_API_KEY`. Opening hours are
 
 ## Eval results
 
-Run on 2026-12-25 with gemini-3.5-flash-lite, 26 of 28 requests completed, opening hours off.
+Run on 2026-12-25 with gemini-3.5-flash-lite, 28 of 28 requests completed, opening hours off.
 
 | Measure | Result |
 |---|---|
-| Task success (automatic checks) | 13/26 (50%) |
-| Needs human review | 13 |
+| Task success (automatic checks) | 14/28 (50%) |
+| Needs human review | 14 |
 | Failed checks (constraint violations or wrong behaviour) | 0 |
-| Errors (not completed) | 2 |
-| Average tool calls | 2.3 |
-| Average latency per request | 6.7 s |
-| Average cost per request at paid price | $0.00196 |
+| Errors (not completed) | 0 |
+| Average tool calls | 2.4 |
+| Average latency per request | 7.5 s |
+| Average cost per request at paid price | $0.00183 |
 
 REVIEW is not counted as success. Failed: none.

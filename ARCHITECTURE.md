@@ -5,7 +5,7 @@
     AI assistants -> /mcp (mcp_server.py) --------+
 
 One FastAPI app. All three entry points call the same functions, so they share the safety rules.
-The chat agent uses the MCP server over HTTP with the user's token. The eval script calls the functions directly.
+The chat agent and the eval script order through the MCP server over HTTP with the user's token.
 
 ## Safety
 - The user id comes from the token, never from the model.
@@ -21,3 +21,8 @@ The chat agent uses the MCP server over HTTP with the user's token. The eval scr
 - Chat history is in memory: one server process, lost on restart.
 - SQLite on a free host is erased on redeploy.
 - /api/eval/token and chat have no rate limit, so a public URL can use up the Gemini quota.
+
+## Extras
+- Past-order memory: "my usual" or "again" makes the server look up past orders in code.
+- Live tracking: GET /api/orders/{id}/stream pushes status changes as server-sent events.
+- Voice: the browser's speech recognition and synthesis (needs a supporting browser, e.g. Chrome).

@@ -68,3 +68,16 @@ def test_restaurant_name_does_not_count_as_the_dish(user):
     found = agent.commerce.search_restaurants(conn, delhi, query="chicken biryani")["restaurants"]
     assert all("biryani" in d["name"].lower() for r in found for d in r["matching_dishes"])
     conn.close()
+
+
+def test_usual_comes_from_past_orders(conn):
+    from app import agent, service
+    user = service.create_user(conn, diet="nonveg", city="Mumbai")[0]
+    assert "no past orders" in agent.usual_note(conn, user, "my usual")[0]["text"]
+    dish = conn.execute("SELECT d.id, d.name FROM dishes d JOIN restaurants r ON r.id = "
+                        "d.restaurant_id WHERE r.city = 'Mumbai' AND r.is_open = 1").fetchone()
+    service.add_to_cart(conn, user, dish["id"])
+    preview = service.preview_order(conn, user)
+    service.place_order(conn, user, preview["confirmation_id"], confirm_large_order=True)
+    assert dish["id"] in agent.usual_note(conn, user, "order my usual")[0]["text"]
+    assert agent.usual_note(conn, user, "something spicy") == []

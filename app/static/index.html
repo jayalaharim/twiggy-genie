@@ -64,9 +64,9 @@ aside h3{margin:0 0 .6rem}.row{display:flex;justify-content:space-between;align-
 <div id="app" hidden>
 <header><div><b>🍛 Twiggy</b><span id="where"></span></div><button id="logout">Log out</button></header>
 <div class="layout"><main>
-<div class="hero"><h2>What are you craving?</h2>Pick a category or ask Genie below.</div>
+<div class="hero"><h2>What are you craving?</h2>Pick a category or ask Genie below.<br><button type="button" id="usual" style="background:#fff;color:var(--o);margin-top:.6rem">🔁 My usual</button></div>
 <div id="cats"></div><div id="cards"></div><div id="log" aria-live="polite"></div>
-<form id="send"><input id="msg" placeholder="Ask Genie: something spicy under 300" aria-label="Message" maxlength="500" required><button id="go">Send</button></form>
+<form id="send"><input id="msg" placeholder="Ask Genie: something spicy under 300" aria-label="Message" maxlength="500" required><button type="button" id="mic" aria-label="Speak your order" hidden>🎤</button><button id="go">Send</button></form>
 <p class="credit">Photos from <a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikipedia and Wikimedia Commons</a>, shown for illustration.</p>
 </main><aside><h3>🛒 Your cart</h3><div id="cart"></div></aside></div></div>
 <script>
@@ -190,7 +190,9 @@ async function send(text){
     else if(e.type==="dishes"){if(e.dishes.length)showDishes(e.dishes)}
     else if(e.type==="done"){bubble=bubble||say("");bubble.textContent=e.reply.replace(/\*\*/g,"");showCart(e.cart);
       if(steps.length){const d=el("details");d.append(el("summary","","What Genie did"),el("div","",steps.join(" · ")));add(d)}
-      if(e.preview)bill(e.preview)}
+      if(e.preview)bill(e.preview);
+      const placed=e.reply.match(/^Order placed: (ord_[\w-]+)/);if(placed)watch(placed[1]);
+      if(spoken){spoken=false;speechSynthesis.speak(new SpeechSynthesisUtterance(e.reply.replace(/[*_]/g,"")))}}
     else say(e.message);
   };
   try{
@@ -202,5 +204,26 @@ async function send(text){
   }catch(x){say(x.message)}
   wait.remove();busy=false;$("go").disabled=false;
 }
+// Live tracking: the server pushes each status change (server-sent events).
+async function watch(id){
+  const box=say("🛵 Tracking your order…");
+  try{
+    const r=await fetch(`/api/orders/${id}/stream`,{headers:{Authorization:"Bearer "+token}});
+    if(!r.ok)throw Error();
+    const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let rest="";
+    for(;;){const {value,done}=await reader.read();if(done)break;
+      const parts=(rest+value).split("\n\n");rest=parts.pop();
+      for(const p of parts){const s=JSON.parse(p.slice(6)).status;box.textContent=`🛵 Order ${id}: ${s.replaceAll("_"," ")}`}}
+  }catch{box.textContent="Live tracking stopped. Ask Genie to track your order."}
+}
+$("usual").onclick=()=>send("order my usual");
+// Voice in and out, where the browser supports it.
+let spoken=false;const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(Speech){$("mic").hidden=false;$("mic").onclick=()=>{
+  if(busy)return;const rec=new Speech();rec.lang="en-IN";speechSynthesis.cancel();
+  rec.onresult=e=>{spoken=true;send(e.results[0][0].transcript)};
+  rec.onerror=()=>say("I couldn't hear that. Allow the microphone and try again.");
+  rec.start();$("mic").textContent="🔴";rec.onend=()=>$("mic").textContent="🎤";
+}}
 $("send").onsubmit=e=>{e.preventDefault();const t=$("msg").value.trim();if(t&&!busy){$("msg").value="";send(t)}};
 </script></body></html>

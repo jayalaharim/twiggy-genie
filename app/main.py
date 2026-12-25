@@ -7,6 +7,7 @@ from pathlib import Path
 from queue import Queue
 from threading import Thread
 import json
+import time
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Request
@@ -194,6 +195,24 @@ def create_app():
     @app.get("/api/orders/{order_id}")
     def track(order_id: str, conn: Conn, user: User):
         return commerce.track_order(conn, user, order_id)
+
+    @app.get("/api/orders/{order_id}/stream")
+    def stream(order_id: str, conn: Conn, user: User):
+        """Server-sent events: one message each time the order's status changes."""
+        commerce.track_order(conn, user, order_id)   # 404 before the stream starts
+
+        def events():
+            last = None
+            while last not in ("DELIVERED", "CANCELLED"):
+                with closing(connect()) as db:
+                    order = commerce.track_order(db, user, order_id)
+                if order["status"] != last:
+                    last = order["status"]
+                    yield f"data: {json.dumps({'status': last})}\n\n"
+                else:
+                    time.sleep(2)
+
+        return StreamingResponse(events(), media_type="text/event-stream")
 
     @app.post("/api/orders/{order_id}/cancel")
     def cancel(order_id: str, conn: Conn, user: User):

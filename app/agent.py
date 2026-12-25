@@ -191,6 +191,25 @@ def restaurant_notes(conn, user_id, message):
     return notes
 
 
+def usual_note(conn, user_id, message):
+    """Past-order memory: the dishes this user ordered most often, found in code."""
+    if not re.search(r"\b(usual|again|last time|reorder|same as before|phir se)\b", message, re.I):
+        return []
+    rows = conn.execute(
+        "SELECT o.restaurant_id, r.name, o.items, COUNT(*) AS times FROM orders o "
+        "JOIN restaurants r ON r.id = o.restaurant_id "
+        "WHERE o.user_id = ? AND o.status != 'CANCELLED' GROUP BY o.restaurant_id, o.items "
+        "ORDER BY times DESC, MAX(o.created_at) DESC", (user_id,)).fetchall()
+    if not rows:
+        return [{"text": "(System lookup: this person has no past orders.)"}]
+    # If a restaurant is named ("my usual from X"), prefer that one.
+    row = next((r for r in rows if r["name"].lower() in message.lower()), rows[0])
+    dishes = ", ".join(f"{i['quantity']} x {i['name']} (dish_id {i['dish_id']})"
+                       for i in json.loads(row["items"]))
+    return [{"text": f"(System lookup: their usual is from {row['name']}: {dishes}. "
+                     "Add these to the cart, preview, and ask for yes.)"}]
+
+
 def chat(user_id, message, mcp=None, emit=None):
     session = sessions.setdefault(user_id, {"history": [], "pending": None})
     history = session["history"]
@@ -207,7 +226,8 @@ def chat(user_id, message, mcp=None, emit=None):
             session["pending"] = None   # a yes only counts straight after a preview
             start = len(history)
             history.append({"role": "user", "parts": [
-                {"text": message}, *restaurant_notes(conn, user_id, message)]})
+                {"text": message}, *restaurant_notes(conn, user_id, message),
+                *usual_note(conn, user_id, message)]})
             try:
                 for _ in range(8):
                     content = ask_model(history, emit)
