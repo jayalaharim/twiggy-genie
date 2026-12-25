@@ -172,6 +172,13 @@ def confirm(conn, user_id, session, mcp=None, emit=None):
             f"about {order['eta_minutes']} minutes.")
 
 
+def dish_cards(result):
+    """A few dishes from a search or menu result, for the picture cards in the chat page."""
+    places = result.get("restaurants") or ([result] if "dishes" in result else [])
+    return [{**dish, "restaurant": place["name"], "restaurant_id": place["restaurant_id"]} for place in places
+            for dish in (place.get("matching_dishes") or place.get("dishes", []))[:3]][:8]
+
+
 def restaurant_notes(conn, user_id, message):
     """Look up restaurants named in the message in code, so the model can't miss them."""
     city = service.profile(conn, user_id)["city"]
@@ -218,6 +225,8 @@ def chat(user_id, message, mcp=None, emit=None):
                                   "status": result.get("error", "ok")})
                         print("Genie tool:", call["name"], call.get("args"),
                               result.get("error", "ok"), flush=True)
+                        if emit and call["name"] in ("search_restaurants", "get_menu"):
+                            emit({"type": "dishes", "dishes": dish_cards(result)})
                         response = {"name": call["name"], "response": {"result": result}}
                         if "id" in call:
                             response["id"] = call["id"]

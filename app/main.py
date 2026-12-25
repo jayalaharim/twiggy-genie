@@ -10,6 +10,7 @@ import json
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StrictBool, StrictInt
@@ -137,6 +138,8 @@ def create_app():
     @app.post("/api/eval/token")
     def eval_token(body: EvalProfile, conn: Conn):
         return {"token": service.create_user(conn, **body.model_dump())[1]}
+
+    app.mount("/img", StaticFiles(directory=Path(__file__).parent / "static" / "img"))
 
     @app.post("/api/signup")
     def signup(body: Signup, conn: Conn):

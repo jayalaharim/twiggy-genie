@@ -202,3 +202,14 @@ def test_chat_orders_through_mcp_over_http(server_env, monkeypatch):
     finally:
         server.should_exit = True
         thread.join()
+
+
+def test_web_page_signup_and_login_flow(server_env):
+    from fastapi.testclient import TestClient
+    with TestClient(create_app()) as http:
+        login = {"email": "a@example.com", "password": "password123"}
+        assert http.post("/api/signup", json={**PROFILE, **login}).status_code == 200
+        token = http.post("/api/login", json=login).json()["token"]
+        me = {"Authorization": f"Bearer {token}"}
+        assert http.get("/api/me", headers=me).json()["city"]
+        assert http.get("/api/cart", headers=me).json()["items"] == []
