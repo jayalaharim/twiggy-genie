@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Twiggy group order</title>
+<style>body{font-family:system-ui;max-width:30rem;margin:auto;padding:1rem;background:#fff7f2;color:#222}h2{color:#e8501a}
+li{display:flex;justify-content:space-between;gap:.5rem;background:#fff;border-radius:.6rem;padding:.6rem;margin:.4rem 0;list-style:none}ul{padding:0}
+button{background:#e8501a;color:#fff;border:0;border-radius:.5rem;padding:.4rem .9rem}input{width:100%;padding:.5rem;box-sizing:border-box}</style>
+<h2 id="title">Group order</h2><p>Add your dishes. Your friend checks out and pays.</p>
+<input id="all" placeholder="Your allergies, e.g. peanuts, dairy"><p id="msg" aria-live="polite"></p>
+<h3 id="total"></h3><ul id="cart"></ul><h3>Menu</h3><ul id="menu"></ul>
+<script>
+const $=id=>document.getElementById(id),url="/api/group/"+encodeURIComponent(location.hash.slice(1));
+const li=(text,button)=>{const x=document.createElement("li");x.append(text);if(button)x.append(button);return x};
+async function call(body){
+  const r=await fetch(url,body&&{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw Error(d.message||"Something went wrong.");return d}
+function draw(g){
+  $("title").textContent="Group order: "+g.restaurant;$("total").textContent=`Shared cart: ₹${g.total}`;
+  $("cart").replaceChildren(...g.items.map(i=>li(`${i.quantity} × ${i.name}`)));
+  $("menu").replaceChildren(...g.dishes.map(d=>{const b=document.createElement("button");b.textContent="Add";
+    b.onclick=async()=>{try{draw(await call({dish_id:d.dish_id,allergens:$("all").value.split(",").map(s=>s.trim()).filter(Boolean)}));$("msg").textContent="Added "+d.name}catch(x){$("msg").textContent=x.message}};
+    return li(`${d.name} · ₹${d.price}`,b)}))}
+call().then(draw).catch(x=>$("msg").textContent=x.message);
+</script>

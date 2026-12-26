@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS confirmations (
     cart_fingerprint TEXT NOT NULL, total INTEGER NOT NULL,
     expires_at REAL NOT NULL, used INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS group_links (
+    code_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+    restaurant_id TEXT NOT NULL REFERENCES restaurants(id), created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
     restaurant_id TEXT NOT NULL REFERENCES restaurants(id),

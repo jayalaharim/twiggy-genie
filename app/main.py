@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
-from . import agent, commerce, service
+from . import agent, commerce, extras, service
 from .db import connect
 from .mcp_server import create_mcp, create_mcp_app
 from .rules import RuleError
@@ -61,6 +61,12 @@ class AddItem(BaseModel):
     dish_id: str
     quantity: StrictInt = 1
     exclude_allergens: list[str] = []
+
+
+class GroupItem(BaseModel):
+    dish_id: str
+    quantity: StrictInt = 1
+    allergens: list[str] = []
 
 
 class Quantity(BaseModel):
@@ -217,6 +223,27 @@ def create_app():
     @app.post("/api/orders/{order_id}/cancel")
     def cancel(order_id: str, conn: Conn, user: User):
         return commerce.cancel_order(conn, user, order_id)
+
+    @app.post("/api/group")
+    def new_group(conn: Conn, user: User):
+        return extras.create_group(conn, user)
+
+    @app.get("/group", include_in_schema=False)
+    def group_page():
+        return FileResponse(Path(__file__).parent / "static" / "group.html")
+
+    @app.get("/api/group/{code}")
+    def group(code: str, conn: Conn):
+        return extras.view_group(conn, code)
+
+    @app.post("/api/group/{code}")
+    def group_add(code: str, body: GroupItem, conn: Conn):
+        return extras.add_to_group(conn, code, **body.model_dump())
+
+    @app.get("/api/suggest")
+    def suggest(conn: Conn, user: User):
+        row = service._user(conn, user)
+        return extras.suggest(conn, user, extras.current_weather(row["lat"], row["lng"]))
 
     app.mount("/", mcp_app)   # serves /mcp; keep this last
     return app

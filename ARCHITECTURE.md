@@ -26,3 +26,5 @@ The chat agent and the eval script order through the MCP server over HTTP with t
 - Past-order memory: "my usual" or "again" makes the server look up past orders in code.
 - Live tracking: GET /api/orders/{id}/stream pushes status changes as server-sent events.
 - Voice: the browser's speech recognition and synthesis (needs a supporting browser, e.g. Chrome).
+- Group order: a random, hashed link that lasts 1 hour and closes after checkout. Friends see only the menu and shared cart. Each dish passes the host's diet and allergy rules and the friend's stated allergies. Only the host can order.
+- Suggestions: time of day (IST) and live weather from Open-Meteo, falling back to time only.

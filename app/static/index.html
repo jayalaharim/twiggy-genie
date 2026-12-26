@@ -64,7 +64,9 @@ aside h3{margin:0 0 .6rem}.row{display:flex;justify-content:space-between;align-
 <div id="app" hidden>
 <header><div><b>🍛 Twiggy</b><span id="where"></span></div><button id="logout">Log out</button></header>
 <div class="layout"><main>
-<div class="hero"><h2>What are you craving?</h2>Pick a category or ask Genie below.<br><button type="button" id="usual" style="background:#fff;color:var(--o);margin-top:.6rem">🔁 My usual</button></div>
+<div class="hero"><h2>What are you craving?</h2>Pick a category or ask Genie below.<br><button type="button" id="usual" style="background:#fff;color:var(--o);margin-top:.6rem">🔁 My usual</button>
+<button type="button" id="group" style="background:#fff;color:var(--o)">👥 Group order</button>
+<button type="button" id="idea" style="background:#fff;color:var(--o)">🌦️ Suggest for me</button></div>
 <div id="cats"></div><div id="cards"></div><div id="log" aria-live="polite"></div>
 <form id="send"><input id="msg" placeholder="Ask Genie: something spicy under 300" aria-label="Message" maxlength="500" required><button type="button" id="mic" aria-label="Speak your order" hidden>🎤</button><button id="go">Send</button></form>
 <p class="credit">Photos from <a href="https://commons.wikimedia.org" target="_blank" rel="noopener">Wikipedia and Wikimedia Commons</a>, shown for illustration.</p>
@@ -216,6 +218,14 @@ async function watch(id){
       for(const p of parts){const s=JSON.parse(p.slice(6)).status;box.textContent=`🛵 Order ${id}: ${s.replaceAll("_"," ")}`}}
   }catch{box.textContent="Live tracking stopped. Ask Genie to track your order."}
 }
+let groupTimer;
+$("group").onclick=async()=>{try{
+  const g=await api("/api/group",{}),link=`${location.origin}/group#${g.code}`;
+  say(`Share this link so friends can add from ${g.restaurant} (open 1 hour): ${link}`);
+  navigator.clipboard?.writeText(link).catch(()=>{});
+  clearInterval(groupTimer);groupTimer=setInterval(async()=>{try{showCart(await api("/api/cart"))}catch{}},5000);
+}catch(x){say(x.message)}};
+$("idea").onclick=async()=>{try{const s=await api("/api/suggest");say(s.reason);await showDishes(s.dishes)}catch(x){say(x.message)}};
 $("usual").onclick=()=>send("order my usual");
 // Voice in and out, where the browser supports it.
 let spoken=false;const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
